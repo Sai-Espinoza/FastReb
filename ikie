@@ -19,6 +19,7 @@ local ok, err = pcall(function()
 	local MAX_EQUIP_SLOTS = 12
 	local SWIFT_LIMIT = 5
 	local WINTER_LIMIT = 5
+	local PRE_REBIRTH_RATIO = 0.95
 
 	local REBIRTH_PETS = {
 		"Eclipse Devour",
@@ -73,31 +74,71 @@ local ok, err = pcall(function()
 		return petsFolder and petsFolder:FindFirstChild("Unique")
 	end
 
-	local function countUniquePet(petName)
+	local function getPetsFolder()
+		return LocalPlayer:FindFirstChild("petsFolder")
+	end
+
+	local function collectPetsByName(targetName, maxCount)
+		local found = {}
+		local seen = {}
+		local foldersToCheck = {}
 		local uniqueFolder = getUniqueFolder()
-		if not uniqueFolder then
-			return 0
+		if uniqueFolder then
+			table.insert(foldersToCheck, uniqueFolder)
 		end
-		local count = 0
-		for _, pet in ipairs(uniqueFolder:GetChildren()) do
-			if pet.Name == petName then
-				count += 1
+		local petsFolder = getPetsFolder()
+		if petsFolder then
+			for _, child in ipairs(petsFolder:GetChildren()) do
+				if child:IsA("Folder") and child ~= uniqueFolder then
+					table.insert(foldersToCheck, child)
+				end
 			end
 		end
-		return count
+		for _, folder in ipairs(foldersToCheck) do
+			for _, pet in ipairs(folder:GetChildren()) do
+				if not seen[pet] and pet.Name == targetName then
+					seen[pet] = true
+					table.insert(found, pet)
+					if maxCount and #found >= maxCount then
+						return found
+					end
+				end
+			end
+		end
+		return found
+	end
+
+	local function getAllPets()
+		local all = {}
+		local seen = {}
+		local petsFolder = getPetsFolder()
+		if not petsFolder then
+			return all
+		end
+		for _, folder in ipairs(petsFolder:GetChildren()) do
+			if folder:IsA("Folder") then
+				for _, pet in ipairs(folder:GetChildren()) do
+					if not seen[pet] then
+						seen[pet] = true
+						table.insert(all, pet)
+					end
+				end
+			end
+		end
+		return all
 	end
 
 	local function getRepSummaryText()
-		local totalSwift = countUniquePet("Swift Samurai")
-		local totalWinter = countUniquePet("Winter Seraph")
-		local swiftUsed = math.min(totalSwift, SWIFT_LIMIT)
-		local winterUsed = math.min(totalWinter, WINTER_LIMIT)
+		local swiftAll = collectPetsByName("Swift Samurai")
+		local winterAll = collectPetsByName("Winter Seraph")
+		local swiftUsed = math.min(#swiftAll, SWIFT_LIMIT)
+		local winterUsed = math.min(#winterAll, WINTER_LIMIT)
 		local parts = {}
-		if totalSwift > 0 then
-			table.insert(parts, "Swift (" .. tostring(swiftUsed) .. "/" .. tostring(totalSwift) .. ")")
+		if #swiftAll > 0 then
+			table.insert(parts, "Swift (" .. tostring(swiftUsed) .. "/" .. tostring(#swiftAll) .. ")")
 		end
-		if totalWinter > 0 then
-			table.insert(parts, "Winter (" .. tostring(winterUsed) .. "/" .. tostring(totalWinter) .. ")")
+		if #winterAll > 0 then
+			table.insert(parts, "Winter (" .. tostring(winterUsed) .. "/" .. tostring(#winterAll) .. ")")
 		end
 		if #parts == 0 then
 			return "None (0)"
@@ -105,12 +146,8 @@ local ok, err = pcall(function()
 		return table.concat(parts, " + ")
 	end
 
-	local function unequipAllUniquePets()
-		local uniqueFolder = getUniqueFolder()
-		if not uniqueFolder then
-			return
-		end
-		for _, pet in ipairs(uniqueFolder:GetChildren()) do
+	local function unequipAllPets()
+		for _, pet in ipairs(getAllPets()) do
 			pcall(function()
 				equipPetEvent:FireServer("unequipPet", pet)
 			end)
@@ -123,36 +160,26 @@ local ok, err = pcall(function()
 		if state.currentEquipMode == "REP_BOTH" then
 			return
 		end
-		local uniqueFolder = getUniqueFolder()
-		if not uniqueFolder then
-			return
-		end
-		unequipAllUniquePets()
-		local swiftList = {}
-		local winterList = {}
-		for _, pet in ipairs(uniqueFolder:GetChildren()) do
-			if pet.Name == "Swift Samurai" and #swiftList < SWIFT_LIMIT then
-				table.insert(swiftList, pet)
-			elseif pet.Name == "Winter Seraph" and #winterList < WINTER_LIMIT then
-				table.insert(winterList, pet)
-			end
-		end
-		local equipped = 0
+		local swiftList = collectPetsByName("Swift Samurai", SWIFT_LIMIT)
+		local winterList = collectPetsByName("Winter Seraph", WINTER_LIMIT)
+		local desired = {}
 		for _, pet in ipairs(swiftList) do
-			if equipped >= MAX_EQUIP_SLOTS then
+			if #desired >= MAX_EQUIP_SLOTS then
 				break
 			end
-			equipped += 1
-			pcall(function()
-				equipPetEvent:FireServer("equipPet", pet)
-			end)
-			task.wait(0.02)
+			table.insert(desired, pet)
 		end
 		for _, pet in ipairs(winterList) do
-			if equipped >= MAX_EQUIP_SLOTS then
+			if #desired >= MAX_EQUIP_SLOTS then
 				break
 			end
-			equipped += 1
+			table.insert(desired, pet)
+		end
+		if #desired == 0 then
+			return
+		end
+		unequipAllPets()
+		for _, pet in ipairs(desired) do
 			pcall(function()
 				equipPetEvent:FireServer("equipPet", pet)
 			end)
@@ -166,28 +193,28 @@ local ok, err = pcall(function()
 		if state.currentEquipMode == "REBIRTH_ALL" then
 			return
 		end
-		local uniqueFolder = getUniqueFolder()
-		if not uniqueFolder then
-			return
-		end
-		unequipAllUniquePets()
-		local equipped = 0
+		local desired = {}
 		for _, targetName in ipairs(REBIRTH_PETS) do
-			for _, pet in ipairs(uniqueFolder:GetChildren()) do
-				if equipped >= MAX_EQUIP_SLOTS then
+			local matches = collectPetsByName(targetName)
+			for _, pet in ipairs(matches) do
+				if #desired >= MAX_EQUIP_SLOTS then
 					break
 				end
-				if pet.Name == targetName then
-					equipped += 1
-					pcall(function()
-						equipPetEvent:FireServer("equipPet", pet)
-					end)
-					task.wait(0.02)
-				end
+				table.insert(desired, pet)
 			end
-			if equipped >= MAX_EQUIP_SLOTS then
+			if #desired >= MAX_EQUIP_SLOTS then
 				break
 			end
+		end
+		if #desired == 0 then
+			return
+		end
+		unequipAllPets()
+		for _, pet in ipairs(desired) do
+			pcall(function()
+				equipPetEvent:FireServer("equipPet", pet)
+			end)
+			task.wait(0.02)
 		end
 		state.currentEquipMode = "REBIRTH_ALL"
 		task.wait(0.05)
@@ -426,7 +453,11 @@ local ok, err = pcall(function()
 				while isCurrentSession() and state.fastRebirthActive do
 					equipAllRepPets()
 					local targetStrength = getRequiredStrength()
+					local preRebirthThreshold = math.floor(targetStrength * PRE_REBIRTH_RATIO)
 					while isCurrentSession() and state.fastRebirthActive and strengthStat.Value < targetStrength do
+						if strengthStat.Value >= preRebirthThreshold and state.currentEquipMode ~= "REBIRTH_ALL" then
+							equipAllRebirthPets()
+						end
 						for _ = 1, 3 do
 							pcall(function()
 								muscleEvent:FireServer("rep")
@@ -439,7 +470,7 @@ local ok, err = pcall(function()
 					end
 					if strengthStat.Value >= targetStrength then
 						equipAllRebirthPets()
-						task.wait(0.08)
+						task.wait(0.06)
 						pcall(function()
 							rebirthRemote:InvokeServer("rebirthRequest")
 						end)
@@ -448,12 +479,12 @@ local ok, err = pcall(function()
 					end
 					task.wait()
 				end
-				unequipAllUniquePets()
+				unequipAllPets()
 			end)
 		else
 			toggleBtn.Text = "FAST REBIRTH: OFF"
 			toggleBtn.BackgroundColor3 = Color3.fromRGB(80, 0, 130)
-			unequipAllUniquePets()
+			unequipAllPets()
 		end
 	end
 
@@ -477,14 +508,14 @@ local ok, err = pcall(function()
 					task.wait()
 				end
 				if not state.fastRebirthActive then
-					unequipAllUniquePets()
+					unequipAllPets()
 				end
 			end)
 		else
 			repBtn.Text = "FAST REP: OFF"
 			repBtn.BackgroundColor3 = Color3.fromRGB(55, 12, 95)
 			if not state.fastRebirthActive then
-				unequipAllUniquePets()
+				unequipAllPets()
 			end
 		end
 	end)
@@ -512,7 +543,7 @@ local ok, err = pcall(function()
 			state.rebirthConn:Disconnect()
 			state.rebirthConn = nil
 		end
-		unequipAllUniquePets()
+		unequipAllPets()
 		screenGui:Destroy()
 	end)
 
