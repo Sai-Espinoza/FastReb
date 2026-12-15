@@ -30,12 +30,46 @@ local ok, err = pcall(function()
 		"Swift Samurai"
 	}
 
-	local fastRebirthActive = false
-	local fastRepActive = false
-	local antiAfkActive = true
-	local totalRebirthsGained = 0
-	local lastRebirthValue = rebirthsStat.Value
-	local startTime = os.clock()
+	local env = getgenv and getgenv() or _G
+	env.FastRebSession = (env.FastRebSession or 0) + 1
+	local sessionId = env.FastRebSession
+
+	local function isCurrentSession()
+		return env.FastRebSession == sessionId
+	end
+
+	if env.FastRebState then
+		env.FastRebState.fastRebirthActive = false
+		env.FastRebState.fastRepActive = false
+		env.FastRebState.antiAfkActive = false
+		if env.FastRebState.idledConn then
+			env.FastRebState.idledConn:Disconnect()
+			env.FastRebState.idledConn = nil
+		end
+		if env.FastRebState.rebirthConn then
+			env.FastRebState.rebirthConn:Disconnect()
+			env.FastRebState.rebirthConn = nil
+		end
+	end
+
+	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+	for _, gui in ipairs(playerGui:GetChildren()) do
+		if gui.Name == "FastRebirthTrackerGui" then
+			gui:Destroy()
+		end
+	end
+
+	local state = {
+		fastRebirthActive = false,
+		fastRepActive = false,
+		antiAfkActive = true,
+		totalRebirthsGained = 0,
+		lastRebirthValue = rebirthsStat.Value,
+		startTime = os.clock(),
+		idledConn = nil,
+		rebirthConn = nil
+	}
+	env.FastRebState = state
 
 	local function getAllOwnedPets()
 		local owned = {}
@@ -148,8 +182,8 @@ local ok, err = pcall(function()
 		return formatted
 	end
 
-	LocalPlayer.Idled:Connect(function()
-		if antiAfkActive then
+	state.idledConn = LocalPlayer.Idled:Connect(function()
+		if isCurrentSession() and state.antiAfkActive then
 			pcall(function()
 				VirtualUser:CaptureController()
 				VirtualUser:ClickButton2(Vector2.new())
@@ -157,19 +191,16 @@ local ok, err = pcall(function()
 		end
 	end)
 
-	rebirthsStat:GetPropertyChangedSignal("Value"):Connect(function()
-		local current = rebirthsStat.Value
-		if current > lastRebirthValue then
-			totalRebirthsGained += (current - lastRebirthValue)
+	state.rebirthConn = rebirthsStat:GetPropertyChangedSignal("Value"):Connect(function()
+		if not isCurrentSession() then
+			return
 		end
-		lastRebirthValue = current
+		local current = rebirthsStat.Value
+		if current > state.lastRebirthValue then
+			state.totalRebirthsGained += (current - state.lastRebirthValue)
+		end
+		state.lastRebirthValue = current
 	end)
-
-	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
-	local oldGui = playerGui:FindFirstChild("FastRebirthTrackerGui")
-	if oldGui then
-		oldGui:Destroy()
-	end
 
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "FastRebirthTrackerGui"
@@ -223,15 +254,34 @@ local ok, err = pcall(function()
 	mainStroke.Parent = mainFrame
 
 	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, -20, 0, 32)
+	titleLabel.Size = UDim2.new(1, -54, 0, 32)
 	titleLabel.Position = UDim2.new(0, 10, 0, 6)
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.Text = "FAST REBIRTH & GAIN TRACKER"
 	titleLabel.TextColor3 = Color3.fromRGB(195, 125, 255)
 	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.TextSize = 14
+	titleLabel.TextSize = 13
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	titleLabel.Parent = mainFrame
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.new(0, 28, 0, 28)
+	closeBtn.Position = UDim2.new(1, -38, 0, 8)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(80, 0, 130)
+	closeBtn.Text = "X"
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 13
+	closeBtn.Parent = mainFrame
+
+	local closeCorner = Instance.new("UICorner")
+	closeCorner.CornerRadius = UDim.new(0, 7)
+	closeCorner.Parent = closeBtn
+
+	local closeStroke = Instance.new("UIStroke")
+	closeStroke.Color = Color3.fromRGB(150, 0, 255)
+	closeStroke.Thickness = 1.2
+	closeStroke.Parent = closeBtn
 
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Size = UDim2.new(1, -20, 0, 34)
@@ -319,8 +369,11 @@ local ok, err = pcall(function()
 	statsPadding.Parent = statsLabel
 
 	task.spawn(function()
-		while screenGui.Parent do
+		while isCurrentSession() and screenGui.Parent do
 			for i = 0, 1, 0.05 do
+				if not isCurrentSession() or not screenGui.Parent then
+					break
+				end
 				local wave = math.sin(i * math.pi)
 				glowHolder.BackgroundTransparency = 0.82 - (wave * 0.22)
 				glowStroke.Transparency = 0.45 - (wave * 0.35)
@@ -329,27 +382,27 @@ local ok, err = pcall(function()
 		end
 	end)
 
-	local function setFastRebirthState(state)
-		fastRebirthActive = state
-		if fastRebirthActive then
+	local function setFastRebirthState(newState)
+		state.fastRebirthActive = newState
+		if state.fastRebirthActive then
 			toggleBtn.Text = "FAST REBIRTH: ON"
 			toggleBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 255)
 			task.spawn(function()
-				while fastRebirthActive do
+				while isCurrentSession() and state.fastRebirthActive do
 					local bestRepPet = getBestRepPet()
 					if bestRepPet then
 						equipAvailablePets({bestRepPet})
 					end
 					sitOnFrostSquat()
 					local targetStrength = getRequiredStrength()
-					while fastRebirthActive and strengthStat.Value < targetStrength do
+					while isCurrentSession() and state.fastRebirthActive and strengthStat.Value < targetStrength do
 						sitOnFrostSquat()
 						pcall(function()
 							muscleEvent:FireServer("rep")
 						end)
 						task.wait(0.001)
 					end
-					if not fastRebirthActive then
+					if not isCurrentSession() or not state.fastRebirthActive then
 						break
 					end
 					if strengthStat.Value >= targetStrength then
@@ -376,12 +429,12 @@ local ok, err = pcall(function()
 	end
 
 	toggleBtn.MouseButton1Click:Connect(function()
-		setFastRebirthState(not fastRebirthActive)
+		setFastRebirthState(not state.fastRebirthActive)
 	end)
 
 	repBtn.MouseButton1Click:Connect(function()
-		fastRepActive = not fastRepActive
-		if fastRepActive then
+		state.fastRepActive = not state.fastRepActive
+		if state.fastRepActive then
 			repBtn.Text = "FAST REP: ON"
 			repBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 255)
 			local bestRepPet = getBestRepPet()
@@ -390,29 +443,29 @@ local ok, err = pcall(function()
 			end
 			sitOnFrostSquat()
 			task.spawn(function()
-				while fastRepActive do
+				while isCurrentSession() and state.fastRepActive do
 					sitOnFrostSquat()
 					pcall(function()
 						muscleEvent:FireServer("rep")
 					end)
 					task.wait()
 				end
-				if not fastRebirthActive then
+				if not state.fastRebirthActive then
 					unequipAllPets()
 				end
 			end)
 		else
 			repBtn.Text = "FAST REP: OFF"
 			repBtn.BackgroundColor3 = Color3.fromRGB(55, 12, 95)
-			if not fastRebirthActive then
+			if not state.fastRebirthActive then
 				unequipAllPets()
 			end
 		end
 	end)
 
 	afkBtn.MouseButton1Click:Connect(function()
-		antiAfkActive = not antiAfkActive
-		if antiAfkActive then
+		state.antiAfkActive = not state.antiAfkActive
+		if state.antiAfkActive then
 			afkBtn.Text = "ANTI AFK: ON"
 			afkBtn.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
 		else
@@ -421,10 +474,26 @@ local ok, err = pcall(function()
 		end
 	end)
 
+	closeBtn.MouseButton1Click:Connect(function()
+		state.fastRebirthActive = false
+		state.fastRepActive = false
+		state.antiAfkActive = false
+		if state.idledConn then
+			state.idledConn:Disconnect()
+			state.idledConn = nil
+		end
+		if state.rebirthConn then
+			state.rebirthConn:Disconnect()
+			state.rebirthConn = nil
+		end
+		unequipAllPets()
+		screenGui:Destroy()
+	end)
+
 	task.spawn(function()
-		while screenGui.Parent do
-			local elapsed = math.max(os.clock() - startTime, 1)
-			local perSec = totalRebirthsGained / elapsed
+		while isCurrentSession() and screenGui.Parent do
+			local elapsed = math.max(os.clock() - state.startTime, 1)
+			local perSec = state.totalRebirthsGained / elapsed
 			local perMin = perSec * 60
 			local perHour = perMin * 60
 			local perDay = perHour * 24
