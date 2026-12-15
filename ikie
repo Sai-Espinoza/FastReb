@@ -11,19 +11,24 @@ local ok, err = pcall(function()
 	local rEvents = ReplicatedStorage:WaitForChild("rEvents")
 	local equipPetEvent = rEvents:WaitForChild("equipPetEvent")
 	local rebirthRemote = rEvents:WaitForChild("rebirthRemote")
+	local machineInteractRemote = rEvents:WaitForChild("machineInteractRemote")
 	local muscleEvent = LocalPlayer:WaitForChild("muscleEvent")
 	local leaderstats = LocalPlayer:WaitForChild("leaderstats")
 	local rebirthsStat = leaderstats:WaitForChild("Rebirths")
 	local strengthStat = leaderstats:WaitForChild("Strength")
 
 	local MAX_EQUIP_SLOTS = 12
-	local TRIBAL_SLOTS = 11
-	local HYDRA_SLOTS = 1
 	local PRE_REBIRTH_RATIO = 0.95
 
 	local REP_PETS_PRIORITY = {
 		"Winter Seraph",
 		"Mythic Boss Pet",
+	}
+
+	local REBIRTH_PETS_PRIORITY = {
+		"Tribal Overlord",
+		"Titanium Hydra",
+		"Hydra Titanium",
 	}
 
 	local env = getgenv and getgenv() or _G
@@ -69,6 +74,17 @@ local ok, err = pcall(function()
 		rebirthConn = nil,
 	}
 	env.FastRebState = state
+
+	local function engageSquatMachine()
+		pcall(function()
+			local machinesFolder = workspace:FindFirstChild("machinesFolder")
+			local squatMachine = machinesFolder and machinesFolder:FindFirstChild("Zero Degrees Squat 2")
+			local interactSeat = squatMachine and squatMachine:FindFirstChild("interactSeat")
+			if interactSeat then
+				machineInteractRemote:InvokeServer("useMachine", interactSeat)
+			end
+		end)
+	end
 
 	local function getPetsFolder()
 		return LocalPlayer:FindFirstChild("petsFolder")
@@ -154,92 +170,58 @@ local ok, err = pcall(function()
 		return desired
 	end
 
-	local function collectRebirthMixPets()
-		local desired = {}
-		local seen = {}
-
-		local function addFromName(petName, limit)
-			if #desired >= MAX_EQUIP_SLOTS then
-				return
-			end
-			local matches = collectPetsByName(petName, limit)
-			for _, pet in ipairs(matches) do
-				if not seen[pet] then
-					seen[pet] = true
-					table.insert(desired, pet)
-					if #desired >= MAX_EQUIP_SLOTS then
-						return
-					end
-				end
-			end
-		end
-
-		addFromName("Tribal Overlord", TRIBAL_SLOTS)
-
-		local hydraBefore = #desired
-		addFromName("Titanium Hydra", HYDRA_SLOTS)
-		if #desired == hydraBefore then
-			addFromName("Hydra Titanium", HYDRA_SLOTS)
-		end
-
-		if #desired < MAX_EQUIP_SLOTS then
-			addFromName("Tribal Overlord", MAX_EQUIP_SLOTS - #desired)
-		end
-		if #desired < MAX_EQUIP_SLOTS then
-			addFromName("Titanium Hydra", MAX_EQUIP_SLOTS - #desired)
-		end
-		if #desired < MAX_EQUIP_SLOTS then
-			addFromName("Hydra Titanium", MAX_EQUIP_SLOTS - #desired)
-		end
-
-		return desired
-	end
-
 	local function getRepSummaryText()
-		local winterCount = #collectPetsByName("Winter Seraph")
-		local mythicCount = #collectPetsByName("Mythic Boss Pet")
-		local winterEquip = math.min(winterCount, MAX_EQUIP_SLOTS)
-		local mythicEquip = math.min(mythicCount, math.max(0, MAX_EQUIP_SLOTS - winterEquip))
-
-		local parts = {}
-		if winterCount > 0 then
-			table.insert(parts, "Winter (" .. winterEquip .. "/" .. winterCount .. ")")
+		local equipped = collectPetsByPriority(REP_PETS_PRIORITY, MAX_EQUIP_SLOTS)
+		local winterCount = 0
+		local mythicCount = 0
+		for _, pet in ipairs(equipped) do
+			if pet.Name == "Winter Seraph" then
+				winterCount += 1
+			elseif pet.Name == "Mythic Boss Pet" then
+				mythicCount += 1
+			end
 		end
-		if mythicCount > 0 then
-			table.insert(parts, "Mythic (" .. mythicEquip .. "/" .. mythicCount .. ")")
+
+		local winterTotal = #collectPetsByName("Winter Seraph")
+		local mythicTotal = #collectPetsByName("Mythic Boss Pet")
+		local parts = {}
+		if winterTotal > 0 or winterCount > 0 then
+			table.insert(parts, "Winter (" .. winterCount .. "/" .. winterTotal .. ")")
+		end
+		if mythicTotal > 0 or mythicCount > 0 then
+			table.insert(parts, "Mythic (" .. mythicCount .. "/" .. mythicTotal .. ")")
 		end
 		if #parts == 0 then
 			return "None"
 		end
-		return table.concat(parts, " + ")
+		return table.concat(parts, " + ") .. " [" .. #equipped .. "/" .. MAX_EQUIP_SLOTS .. "]"
 	end
 
 	local function getRebPetSummaryText()
-		local mix = collectRebirthMixPets()
-		local tribalTotal = #collectPetsByName("Tribal Overlord")
-		local hydraTotal = #collectPetsByName("Titanium Hydra") + #collectPetsByName("Hydra Titanium")
-		local tribalEquipped = 0
-		local hydraEquipped = 0
-
-		for _, pet in ipairs(mix) do
+		local equipped = collectPetsByPriority(REBIRTH_PETS_PRIORITY, MAX_EQUIP_SLOTS)
+		local tribalCount = 0
+		local hydraCount = 0
+		for _, pet in ipairs(equipped) do
 			if pet.Name == "Tribal Overlord" then
-				tribalEquipped += 1
+				tribalCount += 1
 			elseif pet.Name == "Titanium Hydra" or pet.Name == "Hydra Titanium" then
-				hydraEquipped += 1
+				hydraCount += 1
 			end
 		end
 
+		local tribalTotal = #collectPetsByName("Tribal Overlord")
+		local hydraTotal = #collectPetsByName("Titanium Hydra") + #collectPetsByName("Hydra Titanium")
 		local parts = {}
-		if tribalTotal > 0 or tribalEquipped > 0 then
-			table.insert(parts, "Tribal (" .. tribalEquipped .. "/" .. tribalTotal .. ")")
+		if tribalTotal > 0 or tribalCount > 0 then
+			table.insert(parts, "Tribal (" .. tribalCount .. "/" .. tribalTotal .. ")")
 		end
-		if hydraTotal > 0 or hydraEquipped > 0 then
-			table.insert(parts, "Hydra (" .. hydraEquipped .. "/" .. hydraTotal .. ")")
+		if hydraTotal > 0 or hydraCount > 0 then
+			table.insert(parts, "Hydra (" .. hydraCount .. "/" .. hydraTotal .. ")")
 		end
 		if #parts == 0 then
 			return "None"
 		end
-		return table.concat(parts, " + ")
+		return table.concat(parts, " + ") .. " [" .. #equipped .. "/" .. MAX_EQUIP_SLOTS .. "]"
 	end
 
 	local function unequipAllPets()
@@ -279,7 +261,7 @@ local ok, err = pcall(function()
 		if state.currentEquipMode == "REBIRTH_BOOST" then
 			return
 		end
-		local desired = collectRebirthMixPets()
+		local desired = collectPetsByPriority(REBIRTH_PETS_PRIORITY, MAX_EQUIP_SLOTS)
 		equipPetList(desired, "REBIRTH_BOOST")
 	end
 
@@ -534,6 +516,7 @@ local ok, err = pcall(function()
 		if state.fastRebirthActive then
 			toggleBtn.Text = "FAST REBIRTH: ON"
 			toggleBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 255)
+			engageSquatMachine()
 			task.spawn(function()
 				while isCurrentSession() and state.fastRebirthActive do
 					equipAllRepPets()
@@ -565,6 +548,7 @@ local ok, err = pcall(function()
 						task.wait(0.06)
 						syncRebirthGain()
 						equipAllRepPets()
+						engageSquatMachine()
 					end
 					task.wait()
 				end
@@ -586,6 +570,7 @@ local ok, err = pcall(function()
 		if state.fastRepActive then
 			repBtn.Text = "FAST REP: ON"
 			repBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 255)
+			engageSquatMachine()
 			equipAllRepPets()
 			task.spawn(function()
 				while isCurrentSession() and state.fastRepActive do
