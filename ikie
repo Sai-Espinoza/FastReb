@@ -16,16 +16,14 @@ local ok, err = pcall(function()
 	local rebirthsStat = leaderstats:WaitForChild("Rebirths")
 	local strengthStat = leaderstats:WaitForChild("Strength")
 
+	local MAX_EQUIP_SLOTS = 12
+	local SWIFT_LIMIT = 5
+	local WINTER_LIMIT = 5
+
 	local REBIRTH_PETS = {
 		"Eclipse Devour",
 		"Hydra Titanium",
 		"Tribal Overlord"
-	}
-
-	local REP_PETS = {
-		"Winter Seraph",
-		"Winter Seraph Evolved",
-		"Swift Samurai"
 	}
 
 	local env = getgenv and getgenv() or _G
@@ -70,45 +68,36 @@ local ok, err = pcall(function()
 	}
 	env.FastRebState = state
 
-	local function getAllOwnedPets()
-		local owned = {}
+	local function getUniqueFolder()
 		local petsFolder = LocalPlayer:FindFirstChild("petsFolder")
-		if not petsFolder then
-			return owned
-		end
-		for _, folder in ipairs(petsFolder:GetChildren()) do
-			if folder:IsA("Folder") then
-				for _, pet in ipairs(folder:GetChildren()) do
-					if not owned[pet.Name] then
-						owned[pet.Name] = {}
-					end
-					table.insert(owned[pet.Name], pet)
-				end
-			end
-		end
-		return owned
+		return petsFolder and petsFolder:FindFirstChild("Unique")
 	end
 
-	local function countPetsInGroup(petNames)
-		local owned = getAllOwnedPets()
-		local total = 0
-		for _, petName in ipairs(petNames) do
-			local list = owned[petName]
-			if list then
-				total += #list
+	local function countUniquePet(petName)
+		local uniqueFolder = getUniqueFolder()
+		if not uniqueFolder then
+			return 0
+		end
+		local count = 0
+		for _, pet in ipairs(uniqueFolder:GetChildren()) do
+			if pet.Name == petName then
+				count += 1
 			end
 		end
-		return total
+		return count
 	end
 
 	local function getRepSummaryText()
-		local owned = getAllOwnedPets()
+		local totalSwift = countUniquePet("Swift Samurai")
+		local totalWinter = countUniquePet("Winter Seraph")
+		local swiftUsed = math.min(totalSwift, SWIFT_LIMIT)
+		local winterUsed = math.min(totalWinter, WINTER_LIMIT)
 		local parts = {}
-		for _, petName in ipairs(REP_PETS) do
-			local c = owned[petName] and #owned[petName] or 0
-			if c > 0 then
-				table.insert(parts, petName .. " (" .. tostring(c) .. ")")
-			end
+		if totalSwift > 0 then
+			table.insert(parts, "Swift (" .. tostring(swiftUsed) .. "/" .. tostring(totalSwift) .. ")")
+		end
+		if totalWinter > 0 then
+			table.insert(parts, "Winter (" .. tostring(winterUsed) .. "/" .. tostring(totalWinter) .. ")")
 		end
 		if #parts == 0 then
 			return "None (0)"
@@ -116,58 +105,92 @@ local ok, err = pcall(function()
 		return table.concat(parts, " + ")
 	end
 
-	local function unequipAllPets()
-		local petsFolder = LocalPlayer:FindFirstChild("petsFolder")
-		if not petsFolder then
+	local function unequipAllUniquePets()
+		local uniqueFolder = getUniqueFolder()
+		if not uniqueFolder then
 			return
 		end
-		for _, folder in ipairs(petsFolder:GetChildren()) do
-			if folder:IsA("Folder") then
-				for _, pet in ipairs(folder:GetChildren()) do
-					task.spawn(function()
-						pcall(function()
-							equipPetEvent:FireServer("unequipPet", pet)
-						end)
-					end)
-				end
-			end
+		for _, pet in ipairs(uniqueFolder:GetChildren()) do
+			pcall(function()
+				equipPetEvent:FireServer("unequipPet", pet)
+			end)
 		end
 		state.currentEquipMode = ""
 		task.wait(0.05)
 	end
 
-	local function equipPetGroup(petNames, modeKey)
-		if modeKey and state.currentEquipMode == modeKey then
+	local function equipAllRepPets()
+		if state.currentEquipMode == "REP_BOTH" then
 			return
 		end
-		unequipAllPets()
-		local owned = getAllOwnedPets()
-		for _, petName in ipairs(petNames) do
-			local list = owned[petName]
-			if list then
-				for _, pet in ipairs(list) do
-					task.spawn(function()
-						pcall(function()
-							equipPetEvent:FireServer("equipPet", pet)
-						end)
-					end)
-				end
+		local uniqueFolder = getUniqueFolder()
+		if not uniqueFolder then
+			return
+		end
+		unequipAllUniquePets()
+		local swiftList = {}
+		local winterList = {}
+		for _, pet in ipairs(uniqueFolder:GetChildren()) do
+			if pet.Name == "Swift Samurai" and #swiftList < SWIFT_LIMIT then
+				table.insert(swiftList, pet)
+			elseif pet.Name == "Winter Seraph" and #winterList < WINTER_LIMIT then
+				table.insert(winterList, pet)
 			end
 		end
-		state.currentEquipMode = modeKey or ""
-		task.wait(0.06)
-	end
-
-	local function equipAllRepPets()
-		if countPetsInGroup(REP_PETS) > 0 then
-			equipPetGroup(REP_PETS, "REP_ALL")
+		local equipped = 0
+		for _, pet in ipairs(swiftList) do
+			if equipped >= MAX_EQUIP_SLOTS then
+				break
+			end
+			equipped += 1
+			pcall(function()
+				equipPetEvent:FireServer("equipPet", pet)
+			end)
+			task.wait(0.02)
 		end
+		for _, pet in ipairs(winterList) do
+			if equipped >= MAX_EQUIP_SLOTS then
+				break
+			end
+			equipped += 1
+			pcall(function()
+				equipPetEvent:FireServer("equipPet", pet)
+			end)
+			task.wait(0.02)
+		end
+		state.currentEquipMode = "REP_BOTH"
+		task.wait(0.05)
 	end
 
 	local function equipAllRebirthPets()
-		if countPetsInGroup(REBIRTH_PETS) > 0 then
-			equipPetGroup(REBIRTH_PETS, "REBIRTH_ALL")
+		if state.currentEquipMode == "REBIRTH_ALL" then
+			return
 		end
+		local uniqueFolder = getUniqueFolder()
+		if not uniqueFolder then
+			return
+		end
+		unequipAllUniquePets()
+		local equipped = 0
+		for _, targetName in ipairs(REBIRTH_PETS) do
+			for _, pet in ipairs(uniqueFolder:GetChildren()) do
+				if equipped >= MAX_EQUIP_SLOTS then
+					break
+				end
+				if pet.Name == targetName then
+					equipped += 1
+					pcall(function()
+						equipPetEvent:FireServer("equipPet", pet)
+					end)
+					task.wait(0.02)
+				end
+			end
+			if equipped >= MAX_EQUIP_SLOTS then
+				break
+			end
+		end
+		state.currentEquipMode = "REBIRTH_ALL"
+		task.wait(0.05)
 	end
 
 	local function getRequiredStrength()
@@ -220,8 +243,8 @@ local ok, err = pcall(function()
 	screenGui.Parent = playerGui
 
 	local glowHolder = Instance.new("Frame")
-	glowHolder.Size = UDim2.new(0, 304, 0, 276)
-	glowHolder.Position = UDim2.new(0.5, -152, 0.5, -138)
+	glowHolder.Size = UDim2.new(0, 304, 0, 294)
+	glowHolder.Position = UDim2.new(0.5, -152, 0.5, -147)
 	glowHolder.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
 	glowHolder.BackgroundTransparency = 0.72
 	glowHolder.BorderSizePixel = 0
@@ -240,8 +263,8 @@ local ok, err = pcall(function()
 	glowStroke.Parent = glowHolder
 
 	local mainFrame = Instance.new("Frame")
-	mainFrame.Size = UDim2.new(0, 296, 0, 268)
-	mainFrame.Position = UDim2.new(0.5, -148, 0.5, -134)
+	mainFrame.Size = UDim2.new(0, 296, 0, 286)
+	mainFrame.Position = UDim2.new(0.5, -148, 0.5, -143)
 	mainFrame.BackgroundColor3 = Color3.fromRGB(16, 8, 26)
 	mainFrame.BorderSizePixel = 0
 	mainFrame.Parent = glowHolder
@@ -352,7 +375,7 @@ local ok, err = pcall(function()
 	afkStroke.Parent = afkBtn
 
 	local statsLabel = Instance.new("TextLabel")
-	statsLabel.Size = UDim2.new(1, -20, 0, 142)
+	statsLabel.Size = UDim2.new(1, -20, 0, 160)
 	statsLabel.Position = UDim2.new(0, 10, 0, 116)
 	statsLabel.BackgroundColor3 = Color3.fromRGB(24, 10, 42)
 	statsLabel.TextColor3 = Color3.fromRGB(230, 195, 255)
@@ -425,12 +448,12 @@ local ok, err = pcall(function()
 					end
 					task.wait()
 				end
-				unequipAllPets()
+				unequipAllUniquePets()
 			end)
 		else
 			toggleBtn.Text = "FAST REBIRTH: OFF"
 			toggleBtn.BackgroundColor3 = Color3.fromRGB(80, 0, 130)
-			unequipAllPets()
+			unequipAllUniquePets()
 		end
 	end
 
@@ -454,14 +477,14 @@ local ok, err = pcall(function()
 					task.wait()
 				end
 				if not state.fastRebirthActive then
-					unequipAllPets()
+					unequipAllUniquePets()
 				end
 			end)
 		else
 			repBtn.Text = "FAST REP: OFF"
 			repBtn.BackgroundColor3 = Color3.fromRGB(55, 12, 95)
 			if not state.fastRebirthActive then
-				unequipAllPets()
+				unequipAllUniquePets()
 			end
 		end
 	end)
@@ -489,7 +512,7 @@ local ok, err = pcall(function()
 			state.rebirthConn:Disconnect()
 			state.rebirthConn = nil
 		end
-		unequipAllPets()
+		unequipAllUniquePets()
 		screenGui:Destroy()
 	end)
 
@@ -503,8 +526,9 @@ local ok, err = pcall(function()
 			local perWeek = perDay * 7
 			local perMonth = perDay * 30
 			statsLabel.Text = string.format(
-				"Rep Pets: %s\n1 Min   : +%s\n1 Hour  : +%s\n1 Day   : +%s\n1 Week  : +%s\n1 Month : +%s",
+				"Rep Pets: %s\n1 Sec   : +%s\n1 Min   : +%s\n1 Hour  : +%s\n1 Day   : +%s\n1 Week  : +%s\n1 Month : +%s",
 				getRepSummaryText(),
+				formatNumber(perSec),
 				formatNumber(perMin),
 				formatNumber(perHour),
 				formatNumber(perDay),
