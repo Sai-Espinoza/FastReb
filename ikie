@@ -2,7 +2,6 @@ local ok, err = pcall(function()
 	local Players = game:GetService("Players")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 	local VirtualUser = game:GetService("VirtualUser")
-	local VirtualInputManager = game:GetService("VirtualInputManager")
 
 	if game.PlaceId ~= 3623096087 then
 		return
@@ -16,8 +15,6 @@ local ok, err = pcall(function()
 	local leaderstats = LocalPlayer:WaitForChild("leaderstats")
 	local rebirthsStat = leaderstats:WaitForChild("Rebirths")
 	local strengthStat = leaderstats:WaitForChild("Strength")
-
-	local FROST_SQUAT_CFRAME = CFrame.new(-2933.47998, 29.6399612, -579.946045)
 
 	local REBIRTH_PETS = {
 		"Eclipse Devour",
@@ -148,25 +145,6 @@ local ok, err = pcall(function()
 			req = math.floor(req * (1 - (gr * 0.1)))
 		end
 		return req
-	end
-
-	local function pressE()
-		pcall(function()
-			VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-			task.wait(0.1)
-			VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-		end)
-	end
-
-	local function sitOnFrostSquat()
-		local char = LocalPlayer.Character
-		local hrp = char and char:FindFirstChild("HumanoidRootPart")
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hrp and hum and not hum.Sit then
-			hrp.CFrame = FROST_SQUAT_CFRAME
-			task.wait(0.4)
-			pressE()
-		end
 	end
 
 	local function formatNumber(n)
@@ -393,10 +371,8 @@ local ok, err = pcall(function()
 					if bestRepPet then
 						equipAvailablePets({bestRepPet})
 					end
-					sitOnFrostSquat()
 					local targetStrength = getRequiredStrength()
 					while isCurrentSession() and state.fastRebirthActive and strengthStat.Value < targetStrength do
-						sitOnFrostSquat()
 						pcall(function()
 							muscleEvent:FireServer("rep")
 						end)
@@ -441,10 +417,8 @@ local ok, err = pcall(function()
 			if bestRepPet then
 				equipAvailablePets({bestRepPet})
 			end
-			sitOnFrostSquat()
 			task.spawn(function()
 				while isCurrentSession() and state.fastRepActive do
-					sitOnFrostSquat()
 					pcall(function()
 						muscleEvent:FireServer("rep")
 					end)
