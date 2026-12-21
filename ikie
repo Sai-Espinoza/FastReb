@@ -11,7 +11,6 @@ local ok, err = pcall(function()
 	local rEvents = ReplicatedStorage:WaitForChild("rEvents")
 	local equipPetEvent = rEvents:WaitForChild("equipPetEvent")
 	local rebirthRemote = rEvents:WaitForChild("rebirthRemote")
-	local machineInteractRemote = rEvents:WaitForChild("machineInteractRemote")
 	local muscleEvent = LocalPlayer:WaitForChild("muscleEvent")
 	local leaderstats = LocalPlayer:WaitForChild("leaderstats")
 	local rebirthsStat = leaderstats:WaitForChild("Rebirths")
@@ -26,9 +25,10 @@ local ok, err = pcall(function()
 	}
 
 	local REBIRTH_PETS_PRIORITY = {
-		"Tribal Overlord",
+		"Eclipse Devourer",
 		"Titanium Hydra",
 		"Hydra Titanium",
+		"Tribal Overlord",
 	}
 
 	local env = getgenv and getgenv() or _G
@@ -74,17 +74,6 @@ local ok, err = pcall(function()
 		rebirthConn = nil,
 	}
 	env.FastRebState = state
-
-	local function engageSquatMachine()
-		pcall(function()
-			local machinesFolder = workspace:FindFirstChild("machinesFolder")
-			local squatMachine = machinesFolder and machinesFolder:FindFirstChild("Zero Degrees Squat 2")
-			local interactSeat = squatMachine and squatMachine:FindFirstChild("interactSeat")
-			if interactSeat then
-				machineInteractRemote:InvokeServer("useMachine", interactSeat)
-			end
-		end)
-	end
 
 	local function getPetsFolder()
 		return LocalPlayer:FindFirstChild("petsFolder")
@@ -199,24 +188,31 @@ local ok, err = pcall(function()
 
 	local function getRebPetSummaryText()
 		local equipped = collectPetsByPriority(REBIRTH_PETS_PRIORITY, MAX_EQUIP_SLOTS)
-		local tribalCount = 0
+		local eclipseCount = 0
 		local hydraCount = 0
+		local tribalCount = 0
 		for _, pet in ipairs(equipped) do
-			if pet.Name == "Tribal Overlord" then
-				tribalCount += 1
+			if pet.Name == "Eclipse Devourer" then
+				eclipseCount += 1
 			elseif pet.Name == "Titanium Hydra" or pet.Name == "Hydra Titanium" then
 				hydraCount += 1
+			elseif pet.Name == "Tribal Overlord" then
+				tribalCount += 1
 			end
 		end
 
-		local tribalTotal = #collectPetsByName("Tribal Overlord")
+		local eclipseTotal = #collectPetsByName("Eclipse Devourer")
 		local hydraTotal = #collectPetsByName("Titanium Hydra") + #collectPetsByName("Hydra Titanium")
+		local tribalTotal = #collectPetsByName("Tribal Overlord")
 		local parts = {}
-		if tribalTotal > 0 or tribalCount > 0 then
-			table.insert(parts, "Tribal (" .. tribalCount .. "/" .. tribalTotal .. ")")
+		if eclipseTotal > 0 or eclipseCount > 0 then
+			table.insert(parts, "Eclipse (" .. eclipseCount .. "/" .. eclipseTotal .. ")")
 		end
 		if hydraTotal > 0 or hydraCount > 0 then
 			table.insert(parts, "Hydra (" .. hydraCount .. "/" .. hydraTotal .. ")")
+		end
+		if tribalTotal > 0 or tribalCount > 0 then
+			table.insert(parts, "Tribal (" .. tribalCount .. "/" .. tribalTotal .. ")")
 		end
 		if #parts == 0 then
 			return "None"
@@ -337,8 +333,8 @@ local ok, err = pcall(function()
 	screenGui.Parent = playerGui
 
 	local glowHolder = Instance.new("Frame")
-	glowHolder.Size = UDim2.new(0, 316, 0, 326)
-	glowHolder.Position = UDim2.new(0.5, -158, 0.5, -163)
+	glowHolder.Size = UDim2.new(0, 316, 0, 342)
+	glowHolder.Position = UDim2.new(0.5, -158, 0.5, -171)
 	glowHolder.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
 	glowHolder.BackgroundTransparency = 0.72
 	glowHolder.BorderSizePixel = 0
@@ -357,8 +353,8 @@ local ok, err = pcall(function()
 	glowStroke.Parent = glowHolder
 
 	local mainFrame = Instance.new("Frame")
-	mainFrame.Size = UDim2.new(0, 308, 0, 318)
-	mainFrame.Position = UDim2.new(0.5, -154, 0.5, -159)
+	mainFrame.Size = UDim2.new(0, 308, 0, 334)
+	mainFrame.Position = UDim2.new(0.5, -154, 0.5, -167)
 	mainFrame.BackgroundColor3 = Color3.fromRGB(16, 8, 26)
 	mainFrame.BorderSizePixel = 0
 	mainFrame.Parent = glowHolder
@@ -469,7 +465,7 @@ local ok, err = pcall(function()
 	afkStroke.Parent = afkBtn
 
 	local statsLabel = Instance.new("TextLabel")
-	statsLabel.Size = UDim2.new(1, -20, 0, 192)
+	statsLabel.Size = UDim2.new(1, -20, 0, 208)
 	statsLabel.Position = UDim2.new(0, 10, 0, 116)
 	statsLabel.BackgroundColor3 = Color3.fromRGB(24, 10, 42)
 	statsLabel.TextColor3 = Color3.fromRGB(230, 195, 255)
@@ -516,7 +512,6 @@ local ok, err = pcall(function()
 		if state.fastRebirthActive then
 			toggleBtn.Text = "FAST REBIRTH: ON"
 			toggleBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 255)
-			engageSquatMachine()
 			task.spawn(function()
 				while isCurrentSession() and state.fastRebirthActive do
 					equipAllRepPets()
@@ -548,7 +543,6 @@ local ok, err = pcall(function()
 						task.wait(0.06)
 						syncRebirthGain()
 						equipAllRepPets()
-						engageSquatMachine()
 					end
 					task.wait()
 				end
@@ -570,7 +564,6 @@ local ok, err = pcall(function()
 		if state.fastRepActive then
 			repBtn.Text = "FAST REP: ON"
 			repBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 255)
-			engageSquatMachine()
 			equipAllRepPets()
 			task.spawn(function()
 				while isCurrentSession() and state.fastRepActive do
