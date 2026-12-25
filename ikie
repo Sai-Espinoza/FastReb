@@ -25,6 +25,7 @@ local ok, err = pcall(function()
 	}
 
 	local REBIRTH_PETS_PRIORITY = {
+		"Celestial Polaris Kitsune",
 		"Eclipse Devourer",
 		"Titanium Hydra",
 		"Hydra Titanium",
@@ -188,11 +189,14 @@ local ok, err = pcall(function()
 
 	local function getRebPetSummaryText()
 		local equipped = collectPetsByPriority(REBIRTH_PETS_PRIORITY, MAX_EQUIP_SLOTS)
+		local kitsuneCount = 0
 		local eclipseCount = 0
 		local hydraCount = 0
 		local tribalCount = 0
 		for _, pet in ipairs(equipped) do
-			if pet.Name == "Eclipse Devourer" then
+			if pet.Name == "Celestial Polaris Kitsune" then
+				kitsuneCount += 1
+			elseif pet.Name == "Eclipse Devourer" then
 				eclipseCount += 1
 			elseif pet.Name == "Titanium Hydra" or pet.Name == "Hydra Titanium" then
 				hydraCount += 1
@@ -201,10 +205,14 @@ local ok, err = pcall(function()
 			end
 		end
 
+		local kitsuneTotal = #collectPetsByName("Celestial Polaris Kitsune")
 		local eclipseTotal = #collectPetsByName("Eclipse Devourer")
 		local hydraTotal = #collectPetsByName("Titanium Hydra") + #collectPetsByName("Hydra Titanium")
 		local tribalTotal = #collectPetsByName("Tribal Overlord")
 		local parts = {}
+		if kitsuneTotal > 0 or kitsuneCount > 0 then
+			table.insert(parts, "Kitsune (" .. kitsuneCount .. "/" .. kitsuneTotal .. ")")
+		end
 		if eclipseTotal > 0 or eclipseCount > 0 then
 			table.insert(parts, "Eclipse (" .. eclipseCount .. "/" .. eclipseTotal .. ")")
 		end
